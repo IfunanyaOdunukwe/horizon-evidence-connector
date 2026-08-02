@@ -104,45 +104,51 @@ def cmd_crawl(config: Config, args: argparse.Namespace) -> int:
 
         items = 0
         saved_detail_fixture = False
-        for ref in listing.crawl_listing(
-            client.get_html,
-            config.listing_url,
-            params,
-            max_pages=config.max_pages,
-            max_items=max_items,
-            on_page=on_page,
-        ):
-            try:
-                html = client.get_html(ref.url)
-            except FetchError as exc:
-                log.warning("Could not fetch %s: %s", ref.url, exc)
-                continue
+        try:
+            for ref in listing.crawl_listing(
+                client.get_html,
+                config.listing_url,
+                params,
+                max_pages=config.max_pages,
+                max_items=max_items,
+                on_page=on_page,
+            ):
+                try:
+                    html = client.get_html(ref.url)
+                except FetchError as exc:
+                    log.warning("Could not fetch %s: %s", ref.url, exc)
+                    continue
 
-            if fixtures_dir and not saved_detail_fixture:
-                (fixtures_dir / "detail_page.html").write_text(html, encoding="utf-8")
-                saved_detail_fixture = True
+                if fixtures_dir and not saved_detail_fixture:
+                    (fixtures_dir / "detail_page.html").write_text(html, encoding="utf-8")
+                    saved_detail_fixture = True
 
-            item = detail.parse_detail(html, ref.url)
-            if not item.urn:
-                item.urn = ref.urn
-            if not item.title:
-                item.title = ref.title
-            if not item.files:
-                log.warning("No files found on %s", ref.url)
-                continue
+                item = detail.parse_detail(html, ref.url)
+                if not item.urn:
+                    item.urn = ref.urn
+                if not item.title:
+                    item.title = ref.title
+                if not item.files:
+                    log.warning("No files found on %s", ref.url)
+                    continue
 
-            for file_ref in item.files:
-                record = catalog.new_record(item, file_ref)
-                existing = records.get(record["id"])
-                if existing:
-                    # Keep download state; refresh metadata, which may have changed.
-                    for key in ("title", "webUrl", "downloadUrl", "listItem", "linkText"):
-                        existing[key] = record[key]
-                else:
-                    records[record["id"]] = record
-            items += 1
-            if items % 25 == 0:
-                log.info("Crawled %d evidence items (%d files catalogued)", items, len(records))
+                for file_ref in item.files:
+                    record = catalog.new_record(item, file_ref)
+                    existing = records.get(record["id"])
+                    if existing:
+                        # Keep download state; refresh metadata, which may have changed.
+                        for key in ("title", "webUrl", "downloadUrl", "listItem", "linkText"):
+                            existing[key] = record[key]
+                    else:
+                        records[record["id"]] = record
+                items += 1
+                if items % 25 == 0:
+                    log.info("Crawled %d evidence items (%d files catalogued)", items, len(records))
+                    _save_catalog(config, records)
+        except KeyboardInterrupt:
+            _save_catalog(config, records)
+            log.warning("Interrupted after %d evidence items; catalogue flushed to disk.", items)
+            raise
 
     _save_catalog(config, records)
     print(
