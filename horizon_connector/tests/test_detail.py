@@ -76,3 +76,28 @@ def test_page_with_no_files_yields_an_empty_list():
     item = detail.parse_detail("<h1>POL00555555 - Nothing</h1>", "https://x/evidence/pol00555555-nothing")
     assert item.files == []
     assert item.urn == "POL00555555"
+
+
+def test_finds_files_served_from_the_entity_download_path():
+    # Newer pages route through /file/<id>/download?token=... instead of a
+    # static /sites/default/files/ path, and the URL carries no filename at
+    # all -- it has to come from the link text.
+    html = """
+    <h1>POL00458421 - POL Board Meeting</h1>
+    <span class="file file--mime-application-pdf file--application-pdf">
+        <a href="/file/17841/download?token=XtiyBWev" type="application/pdf; length=5394271">POL00458421.pdf</a>
+        <span class="file-size">(5.14 MB)</span>
+    </span>
+    """
+    item = detail.parse_detail(html, "https://x/evidence/pol00458421-pol-board-meeting")
+    assert [f.filename for f in item.files] == ["POL00458421.pdf"]
+    assert item.files[0].url == "https://x/file/17841/download?token=XtiyBWev"
+
+
+def test_finds_entity_download_links_without_the_drupal_file_span():
+    html = """
+    <h1>FUJ00121975 - Known Error Log</h1>
+    <a href="/file/9001/download?token=abc">Download the log.docx</a>
+    """
+    item = detail.parse_detail(html, "https://x/evidence/fuj00121975-known-error-log")
+    assert [f.filename for f in item.files] == ["Download the log.docx"]

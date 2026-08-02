@@ -12,6 +12,10 @@ from pohi_connector.listing import extract_urn
 # Drupal serves uploaded files from here. `/styles/` holds generated image
 # derivatives (thumbnails), which are presentation, not evidence.
 FILE_PATH_HINT = "/sites/default/files/"
+# Newer pages route downloads through this entity-controller path instead of a
+# static file path, e.g. /file/17841/download?token=... -- no extension in the
+# URL at all, so the filename has to come from the link text (see _filename_for).
+FILE_DOWNLOAD_PATH_RE = re.compile(r"^/file/\d+/download$")
 EXCLUDED_PATH_PARTS = ("/styles/", "/css/", "/js/")
 EXCLUDED_EXTENSIONS = frozenset({".css", ".js", ".ico", ".svg", ".woff", ".woff2", ".ttf"})
 
@@ -67,10 +71,24 @@ def _is_document_link(url: str) -> bool:
     path = parsed.path.lower()
     if any(part in path for part in EXCLUDED_PATH_PARTS):
         return False
+    if FILE_DOWNLOAD_PATH_RE.match(path):
+        return True
     suffix = path[path.rfind(".") :] if "." in path.rsplit("/", 1)[-1] else ""
     if suffix in EXCLUDED_EXTENSIONS:
         return False
     return FILE_PATH_HINT in path
+
+
+def _filename_for(url: str, link_text: str) -> str:
+    """Prefer the URL's filename; fall back to link text for extension-less
+    download paths (see FILE_DOWNLOAD_PATH_RE), which carry no filename at all."""
+    from_url = _filename_from_url(url)
+    if "." in from_url:
+        return from_url
+    candidate = link_text.strip()
+    if candidate and "/" not in candidate and "." in candidate:
+        return candidate
+    return from_url
 
 
 def extract_files(soup: BeautifulSoup, page_url: str) -> list[FileRef]:
@@ -82,7 +100,7 @@ def extract_files(soup: BeautifulSoup, page_url: str) -> list[FileRef]:
         clean = urlparse(url)._replace(fragment="").geturl()
         if clean in found or not _is_document_link(clean):
             return
-        found[clean] = FileRef(url=clean, filename=_filename_from_url(clean), link_text=link_text.strip())
+        found[clean] = FileRef(url=clean, filename=_filename_for(clean, link_text), link_text=link_text.strip())
 
     # Drupal wraps file links as <span class="file file--mime-application-pdf ...">.
     for span in soup.select('span[class*="file--"], span[class*="file-"]'):
